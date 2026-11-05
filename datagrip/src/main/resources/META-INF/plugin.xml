@@ -9,11 +9,12 @@
         <toolWindow id="Server Management" anchor="right" icon="/icons/toolWindowToolkit.svg" factoryClass="io.github.lucasbp.datagriptoolkit.ui.ToolkitToolWindowFactory"/>
         <fileEditorProvider implementation="io.github.lucasbp.datagriptoolkit.ui.ManagementEditorProvider"/>
         <editorTabColorProvider implementation="io.github.lucasbp.datagriptoolkit.ui.ManagementTabColorProvider"/>
+        <editorTabTitleProvider implementation="io.github.lucasbp.datagriptoolkit.ui.ManagementTabTitleProvider"/>
         <iconMapper mappingFile="ToolkitIconMappings.json"/>
     </extensions>
     <actions>
         <action id="LucasBP.DataGripToolkit.ManageAccounts" class="io.github.lucasbp.datagriptoolkit.ui.ManageAccountsAction">
-            <add-to-group group-id="DatabaseViewToolbar" anchor="last"/>
+            <add-to-group group-id="DatabaseViewToolbar" anchor="after" relative-to-action="DatabaseView.PropertiesAction"/>
         </action>
         <group id="LucasBP.DataGripToolkit.ManagementMenu" text="Server Management" icon="/icons/toolkit.svg" popup="true" compact="true">
             <add-to-group group-id="DatabaseViewPopupMenu" anchor="after" relative-to-action="DatabaseView.PropertiesAction"/>
