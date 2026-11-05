@@ -28,7 +28,7 @@ final class ConnectionWorkspace extends JPanel {
         setLayout(layout);
         var empty = new JPanel(new java.awt.GridBagLayout());
         var message = new JPanel(new BorderLayout(0, 12));
-        message.add(new JLabel("Select a MySQL / Aurora connection in Database Explorer."), BorderLayout.NORTH);
+        message.add(new JLabel("Select a MySQL / Aurora connection in Database Explorer, then open Server Management."), BorderLayout.NORTH);
         var button = new JButton("Show Database Explorer");
         button.addActionListener(event -> showExplorer.run());
         message.add(button, BorderLayout.SOUTH);

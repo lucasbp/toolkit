@@ -41,11 +41,11 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
             panel.add(header, BorderLayout.NORTH);
             var tabs = new ManagementPages(List.of(
                 new ManagementPages.Page("Overview", () -> {
-                    var overview = new ServerOverviewPanel(() -> backend.open(choice));
+                    var overview = new ServerOverviewPanel(() -> bridge.monitorExecutor(choice.id()));
                     return new ConnectionWorkspace.View(overview, overview::dispose);
                 }),
                 new ManagementPages.Page("Processes", () -> {
-                    var processes = new ServerDataPanel(() -> backend.open(choice), true);
+                    var processes = new ServerDataPanel(() -> bridge.monitorExecutor(choice.id()), true);
                     return new ConnectionWorkspace.View(processes, processes::dispose);
                 }),
                 new ManagementPages.Page("Users & Access", () -> {
@@ -57,7 +57,6 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
             return new ConnectionWorkspace.View(panel, tabs::dispose);
         }, () -> project.getService(AccountManagerWindows.class).focusExplorer());
         workspace.onSelectionChanged(id -> {
-            file.connectionId = id;
             com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).updateFileColor(file);
         });
     }
@@ -68,9 +67,9 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
         if (section >= 0 && section <= 2 && view != null && view.getClientProperty("management.tabs") instanceof JTabbedPane tabs) tabs.setSelectedIndex(section);
     }
     void selectConnection(String id) {
+        if (!java.util.Objects.equals(file.connectionId, id)) throw new IllegalArgumentException("Open a separate Server Management tab for this connection.");
         workspace.refresh();
         workspace.select(id);
-        file.connectionId = workspace.selectedId();
     }
     @Override public JComponent getComponent() { return workspace; }
     @Override public JComponent getPreferredFocusedComponent() { return workspace; }
@@ -81,7 +80,7 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
     @Override public boolean isValid() { return !disposed && file.isValid(); }
     @Override public void addPropertyChangeListener(PropertyChangeListener listener) { changes.addPropertyChangeListener(listener); }
     @Override public void removePropertyChangeListener(PropertyChangeListener listener) { changes.removePropertyChangeListener(listener); }
-    @Override public void selectNotify() { project.getService(AccountManagerWindows.class).enterManagement(); }
+    @Override public void selectNotify() { workspace.refresh(); project.getService(AccountManagerWindows.class).enterManagement(); }
     @Override public void deselectNotify() { project.getService(AccountManagerWindows.class).leaveManagement(); }
     @Override public void dispose() {
         disposed = true;

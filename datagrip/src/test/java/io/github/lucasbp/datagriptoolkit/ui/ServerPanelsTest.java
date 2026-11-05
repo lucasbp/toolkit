@@ -10,6 +10,59 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ServerPanelsTest {
+    @Test void automaticRefreshWaitsForCompletionPausesWhenHiddenAndStopsAfterFailure() throws Exception {
+        var visible = new AtomicBoolean(true);
+        var fail = new AtomicBoolean();
+        var calls = new AtomicInteger();
+        var panel = edt(() -> new ServerDataPanel(() -> executor(sql -> {
+            calls.incrementAndGet();
+            if (fail.get()) throw new java.sql.SQLTimeoutException("private host", "08001");
+            return new SqlExecutor.QueryResult(List.of("Id"), List.of(List.of("1")));
+        }), true, visible::get));
+        try {
+            idle(panel);
+            edt(() -> {
+                var automatic = field(panel, "autoRefresh", JCheckBox.class);
+                var timer = field(panel, "autoTimer", Timer.class);
+                assertFalse(automatic.isSelected());
+                assertFalse(timer.isRunning());
+                automatic.doClick(0);
+                field(panel, "interval", JSpinner.class).setValue(5);
+                assertEquals(5000, timer.getInitialDelay());
+                assertTrue(timer.isRunning());
+                visible.set(false);
+                tick(timer);
+                assertEquals(1, calls.get());
+                visible.set(true);
+                tick(timer);
+                tick(timer);
+                return null;
+            });
+            idle(panel);
+            assertEquals(2, calls.get());
+            edt(() -> {
+                fail.set(true);
+                tick(field(panel, "autoTimer", Timer.class));
+                return null;
+            });
+            idle(panel);
+            edt(() -> {
+                assertFalse(field(panel, "autoRefresh", JCheckBox.class).isSelected());
+                assertFalse(field(panel, "autoTimer", Timer.class).isRunning());
+                assertTrue(field(panel, "status", JLabel.class).getText().contains("VPN"));
+                assertFalse(field(panel, "status", JLabel.class).getText().contains("private host"));
+                panel.dispose();
+                tick(field(panel, "autoTimer", Timer.class));
+                return null;
+            });
+            assertEquals(3, calls.get());
+        } finally { edt(() -> { panel.dispose(); return null; }); }
+    }
+
+    private static void tick(Timer timer) {
+        for (var listener : timer.getActionListeners()) listener.actionPerformed(new java.awt.event.ActionEvent(timer, 0, "tick"));
+    }
+
     @Test void filteredProcessesRecoverAfterFailedRefreshAndTabRoundTrip() throws Exception {
         var fail = new AtomicBoolean();
         var panel = edt(() -> new ServerDataPanel(() -> executor(sql -> {

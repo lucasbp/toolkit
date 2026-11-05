@@ -45,7 +45,7 @@ final class ServerOverviewPanel extends JPanel {
                 refresh.setEnabled(true);
                 cancel.setEnabled(false);
                 try { view.display(get()); }
-                catch (Exception problem) { view.failed(); }
+                catch (Exception problem) { view.failed(OperationErrors.message(problem, "Could not refresh server information. Check the connection and refresh again.")); }
             }
         };
         worker.execute();

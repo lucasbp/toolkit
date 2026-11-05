@@ -13,7 +13,7 @@ import com.intellij.openapi.ui.Messages;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import org.jetbrains.annotations.NotNull;
 
-public class ManageAccountsAction extends AnAction implements DumbAware {
+public class ManageAccountsAction extends AnAction implements DumbAware, com.intellij.openapi.actionSystem.RightAlignedToolbarAction {
     private final int section;
     public ManageAccountsAction() {
         this("Server Management", 0);

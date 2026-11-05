@@ -278,7 +278,11 @@ public final class MySqlAccountService {
         return new ApplyResult(completed, failure, error, refreshed);
     }
 
-    private List<String> compile(Snapshot snapshot, List<Action> actions) {
+    public static List<String> preview(Snapshot snapshot, List<Action> actions) {
+        return List.copyOf(compile(Objects.requireNonNull(snapshot), List.copyOf(actions)));
+    }
+
+    private static List<String> compile(Snapshot snapshot, List<Action> actions) {
         var sql = new ArrayList<String>();
         var assigned = new LinkedHashSet<>(snapshot.roles());
         var defaults = new LinkedHashSet<>(snapshot.defaultRoles());

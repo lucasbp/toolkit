@@ -35,6 +35,62 @@ class AccountAdminPanelTest {
     private final MySqlAccount role = new MySqlAccount("leitura/relatorios", "%");
 
     @Test
+    void selectingMultiplePrivilegesCreatesADraftImmediatelyAndRequiresReviewBeforeApply() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
+                assertEquals("*", field(panel, "tables", JComboBox.class).getSelectedItem());
+                field(panel, "privilege", PrivilegeChoices.class).select(java.util.Set.of(MySqlAccountService.Privilege.SELECT, MySqlAccountService.Privilege.INSERT, MySqlAccountService.Privilege.UPDATE));
+                click(panel, "Grant privilege");
+                var sql = field(panel, "preview", JTextArea.class).getText();
+                assertTrue(sql.contains("Draft"));
+                for (var privilege : List.of("SELECT", "INSERT", "UPDATE")) assertTrue(sql.contains("GRANT " + privilege + " ON `nuria\\_data`.* TO " + user.sql()));
+                assertFalse(button(panel, "Apply changes").isEnabled());
+                assertTrue(backend.executed.isEmpty());
+                click(panel, "Review changes");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                assertTrue(button(panel, "Apply changes").isEnabled());
+                click(panel, "Apply changes");
+                return null;
+            });
+            awaitIdle(panel);
+            assertEquals(4, backend.executed.size());
+            assertEquals("FLUSH PRIVILEGES;", backend.executed.getLast());
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void blankTableMeansSchemaAndMultipleRevokesKeepAnExplicitTable() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
+                field(panel, "tables", JComboBox.class).setSelectedItem("");
+                click(panel, "Grant privilege");
+                assertTrue(field(panel, "preview", JTextArea.class).getText().contains("ON `nuria\\_data`.*"));
+                click(panel, "Discard changes");
+                field(panel, "tables", JComboBox.class).setSelectedItem("users");
+                field(panel, "privilege", PrivilegeChoices.class).select(java.util.Set.of(MySqlAccountService.Privilege.SELECT, MySqlAccountService.Privilege.INSERT));
+                click(panel, "Revoke privilege");
+                var sql = field(panel, "preview", JTextArea.class).getText();
+                assertTrue(sql.contains("REVOKE SELECT ON `nuria_data`.`users` FROM " + user.sql()));
+                assertTrue(sql.contains("REVOKE INSERT ON `nuria_data`.`users` FROM " + user.sql()));
+                assertFalse(button(panel, "Apply changes").isEnabled());
+                return null;
+            });
+            assertTrue(backend.executed.isEmpty());
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
     void failedUserReadKeepsTabsUsableAndCanBeRetried() throws Exception {
         var backend = new FakeBackend();
         backend.denyUsers = true;
@@ -149,10 +205,9 @@ class AccountAdminPanelTest {
             loadUser(panel);
             onEdt(() -> {
                 field(panel, "currentPermissions", JTable.class).setRowSelectionInterval(0, 0);
-                assertEquals(1, field(panel, "scope", JComboBox.class).getSelectedIndex());
                 assertEquals("nuria_data", field(panel, "schemas", JComboBox.class).getSelectedItem());
                 assertEquals("users", field(panel, "tables", JComboBox.class).getSelectedItem());
-                assertEquals(MySqlAccountService.Privilege.UPDATE, field(panel, "privilege", JComboBox.class).getSelectedItem());
+                assertEquals(List.of(MySqlAccountService.Privilege.UPDATE), field(panel, "privilege", PrivilegeChoices.class).selected());
                 return null;
             });
         } finally { onEdt(() -> { panel.dispose(); return null; }); }
@@ -271,7 +326,6 @@ class AccountAdminPanelTest {
         try {
             loadUser(panel);
             onEdt(() -> {
-                field(panel, "scope", JComboBox.class).setSelectedIndex(1);
                 field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
                 field(panel, "tables", JComboBox.class).setSelectedItem("users");
                 click(panel, "Grant privilege");

@@ -54,10 +54,14 @@ final class ServerOverviewView extends JPanel {
     }
 
     void failed() {
+        failed("Could not refresh server information. Check the connection and refresh again.");
+    }
+
+    void failed(String message) {
         progress.setVisible(false);
         state.setText("●  Connection unavailable");
         state.setForeground(new Color(210, 100, 90));
-        notice.setText("Could not refresh server information. Check the connection and refresh again.");
+        notice.setText(message);
     }
 
     void canceled() {
