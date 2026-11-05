@@ -39,14 +39,18 @@ public final class MySqlAccountService {
     }
 
     public enum ActionType {
-        GRANT_ROLE, REVOKE_ROLE, GRANT_PRIVILEGE, REVOKE_PRIVILEGE, ADD_DEFAULT_ROLE, REMOVE_DEFAULT_ROLE
+        GRANT_ROLE, REVOKE_ROLE, GRANT_PRIVILEGE, REVOKE_PRIVILEGE, ADD_DEFAULT_ROLE, REMOVE_DEFAULT_ROLE,
+        GRANT_GLOBAL_PRIVILEGE, REVOKE_GLOBAL_PRIVILEGE
     }
 
     public enum Privilege {
         SELECT, INSERT, UPDATE, DELETE, EXECUTE, SHOW_VIEW, CREATE_VIEW
     }
 
-    public record Action(ActionType type, MySqlAccount role, String schema, String table, Privilege privilege) {
+    public record Action(ActionType type, MySqlAccount role, String schema, String table, Privilege privilege, GlobalPrivilege globalPrivilege) {
+        public Action(ActionType type, MySqlAccount role, String schema, String table, Privilege privilege) {
+            this(type, role, schema, table, privilege, null);
+        }
         public Action {
             Objects.requireNonNull(type, "An action type is required.");
         }
@@ -73,6 +77,10 @@ public final class MySqlAccountService {
 
         public static Action revokePrivilege(String schema, String table, Privilege privilege) {
             return new Action(ActionType.REVOKE_PRIVILEGE, null, schema, table, privilege);
+        }
+
+        public static Action globalPrivilege(GlobalPrivilege privilege, boolean grant) {
+            return new Action(grant ? ActionType.GRANT_GLOBAL_PRIVILEGE : ActionType.REVOKE_GLOBAL_PRIVILEGE, null, null, null, null, Objects.requireNonNull(privilege));
         }
     }
 
@@ -181,7 +189,7 @@ public final class MySqlAccountService {
         var grantResult = executor.query(MySqlAccessPlanner.inspectAccount(account));
         var grants = new ArrayList<String>();
         for (var row : grantResult.rows()) {
-            if (row.isEmpty() || row.getFirst() == null) throw new IllegalStateException("Resposta incompleta ao ler grants.");
+            if (row.isEmpty() || row.getFirst() == null) throw new IllegalStateException("Incomplete grants response.");
             grants.add(row.getFirst());
         }
         if (grants.isEmpty()) throw new IllegalStateException("No grants returned; the account state is unknown.");
@@ -277,6 +285,11 @@ public final class MySqlAccountService {
         for (var action : actions) {
             Objects.requireNonNull(action);
             switch (action.type()) {
+                case GRANT_GLOBAL_PRIVILEGE, REVOKE_GLOBAL_PRIVILEGE -> {
+                    var privilege = Objects.requireNonNull(action.globalPrivilege(), "A global privilege is required.");
+                    boolean grant = action.type() == ActionType.GRANT_GLOBAL_PRIVILEGE;
+                    sql.add((grant ? "GRANT " : "REVOKE ") + privilege.sql() + " ON *.*" + (grant ? " TO " : " FROM ") + snapshot.account().sql() + ";");
+                }
                 case GRANT_ROLE, REVOKE_ROLE, ADD_DEFAULT_ROLE, REMOVE_DEFAULT_ROLE -> {
                     if (!snapshot.serverInfo().rolesSupported() || !snapshot.rolesComplete()) {
                         throw new IllegalArgumentException("Role information is unavailable. Reload with permission to read roles.");
@@ -328,7 +341,7 @@ public final class MySqlAccountService {
     private static List<MySqlAccount> accounts(SqlExecutor.QueryResult result) {
         var accounts = new ArrayList<MySqlAccount>();
         for (var row : result.rows()) {
-            if (row.size() < 2) throw new IllegalStateException("Resposta de roles incompleta.");
+            if (row.size() < 2) throw new IllegalStateException("Incomplete roles response.");
             accounts.add(new MySqlAccount(row.get(0), row.get(1)));
         }
         return List.copyOf(accounts);
@@ -351,7 +364,7 @@ public final class MySqlAccountService {
     }
 
     private static boolean flag(String value) {
-        if (value == null) throw new IllegalStateException("Estado booleano desconhecido.");
+        if (value == null) throw new IllegalStateException("Unknown boolean state.");
         return switch (value.toUpperCase(Locale.ROOT)) {
             case "1", "Y", "YES", "ON", "TRUE" -> true;
             case "0", "N", "NO", "OFF", "FALSE" -> false;

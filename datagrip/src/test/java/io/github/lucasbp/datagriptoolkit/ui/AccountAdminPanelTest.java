@@ -35,6 +35,57 @@ class AccountAdminPanelTest {
     private final MySqlAccount role = new MySqlAccount("leitura/relatorios", "%");
 
     @Test
+    void unifiedPermissionsReviewsGlobalAndScopedChangesTogether() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                var tabs = descendants(panel, JTabbedPane.class).getFirst();
+                assertEquals(List.of("Permissions", "Roles", "SQL Grants"), java.util.stream.IntStream.range(0, tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
+                var global = field(panel, "globalPermissions", GlobalPrivilegesPanel.class);
+                var select = descendants(global, javax.swing.JCheckBox.class).stream().filter(box -> box.getText().equals("SELECT")).findFirst().orElseThrow();
+                assertTrue(select.isEnabled());
+                select.doClick(0);
+                field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
+                click(panel, "Grant privilege");
+                click(panel, "Review changes");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                var sql = field(panel, "preview", JTextArea.class).getText();
+                assertTrue(sql.contains("GRANT SELECT ON *.* TO " + user.sql()));
+                assertTrue(sql.contains("GRANT SELECT ON `nuria\\_data`.* TO " + user.sql()));
+                assertFalse(sql.contains("REVOKE"));
+                click(panel, "Apply changes");
+                return null;
+            });
+            awaitIdle(panel);
+            assertEquals(3, backend.executed.size());
+            assertEquals("FLUSH PRIVILEGES;", backend.executed.getLast());
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void selectingExistingScopedGrantFillsTheInlineEditor() throws Exception {
+        var backend = new FakeBackend();
+        backend.grants.add("GRANT UPDATE ON `nuria_data`.`users` TO " + user.sql());
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                field(panel, "currentPermissions", JTable.class).setRowSelectionInterval(0, 0);
+                assertEquals(1, field(panel, "scope", JComboBox.class).getSelectedIndex());
+                assertEquals("nuria_data", field(panel, "schemas", JComboBox.class).getSelectedItem());
+                assertEquals("users", field(panel, "tables", JComboBox.class).getSelectedItem());
+                assertEquals(MySqlAccountService.Privilege.UPDATE, field(panel, "privilege", JComboBox.class).getSelectedItem());
+                return null;
+            });
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
     void contextOpeningLoadsOnlyTheSelectedConnectionWithoutMutations() throws Exception {
         var backend = new FakeBackend();
         var panel = onEdt(() -> new AccountAdminPanel(backend, "production"));
@@ -181,10 +232,10 @@ class AccountAdminPanelTest {
             });
             awaitIdle(panel);
             onEdt(() -> {
-                panel.setSize(1180, 780);
+                panel.setSize(1440, 1180);
                 panel.addNotify();
                 layout(panel);
-                var image = new BufferedImage(1180, 780, BufferedImage.TYPE_INT_ARGB);
+                var image = new BufferedImage(1440, 1180, BufferedImage.TYPE_INT_ARGB);
                 var graphics = image.createGraphics();
                 graphics.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 panel.paint(graphics);
@@ -194,7 +245,7 @@ class AccountAdminPanelTest {
                 assertTrue(ImageIO.write(image, "png", output.toFile()));
                 descendants(panel, JTabbedPane.class).getFirst().setSelectedIndex(0);
                 layout(panel);
-                var permissionsImage = new BufferedImage(1180, 780, BufferedImage.TYPE_INT_ARGB);
+                var permissionsImage = new BufferedImage(1440, 1180, BufferedImage.TYPE_INT_ARGB);
                 var permissionsGraphics = permissionsImage.createGraphics();
                 panel.paint(permissionsGraphics);
                 permissionsGraphics.dispose();

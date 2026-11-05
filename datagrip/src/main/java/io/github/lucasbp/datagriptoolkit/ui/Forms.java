@@ -17,6 +17,25 @@ import javax.swing.DefaultListCellRenderer;
 final class Forms {
     private Forms() {}
 
+    static JPanel section(String title, String subtitle, JComponent content) {
+        var panel = new JPanel(new BorderLayout(0, 10));
+        var color = javax.swing.UIManager.getColor("Component.borderColor");
+        if (color == null) color = javax.swing.UIManager.getColor("Separator.foreground");
+        if (color == null) color = java.awt.Color.GRAY;
+        panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color), BorderFactory.createEmptyBorder(14, 16, 14, 16)));
+        var heading = new JPanel(new BorderLayout(0, 4));
+        var name = new JLabel(title);
+        name.setFont(name.getFont().deriveFont(java.awt.Font.BOLD, 15f));
+        var hint = new JLabel(subtitle);
+        hint.putClientProperty("html.disable", Boolean.TRUE);
+        hint.setForeground(javax.swing.UIManager.getColor("Label.disabledForeground"));
+        heading.add(name, BorderLayout.NORTH);
+        heading.add(hint, BorderLayout.CENTER);
+        panel.add(heading, BorderLayout.NORTH);
+        panel.add(content, BorderLayout.CENTER);
+        return panel;
+    }
+
     static javax.swing.JSplitPane split(JComponent left, JComponent right, int location) {
         var split = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, left, right) {
             @Override public void updateUI() {

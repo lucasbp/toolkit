@@ -13,7 +13,19 @@ public final class ServerMonitor {
         for (int i = 0; i < server.columns().size(); i++) {
             rows.add(java.util.Arrays.asList(server.columns().get(i).replace('_', ' '), server.rows().getFirst().get(i)));
         }
+        append(executor, rows, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('version_compile_os', 'version_compile_machine', 'character_set_server', 'collation_server', 'time_zone', 'system_time_zone', 'sql_mode')", "Configuration");
+        append(executor, rows, "SHOW SESSION VARIABLES WHERE Variable_name IN ('autocommit', 'transaction_isolation', 'tx_isolation')", "Session settings");
+        append(executor, rows, "SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime', 'Threads_connected', 'Threads_running', 'Max_used_connections', 'Connections', 'Questions', 'Slow_queries', 'Bytes_received', 'Bytes_sent')", "Activity metrics");
         return new SqlExecutor.QueryResult(List.of("Property", "Value"), rows);
+    }
+
+    private static void append(SqlExecutor executor, List<List<String>> rows, String sql, String section) {
+        try {
+            for (var row : executor.query(sql).rows()) {
+                if (row.size() < 2 || row.getFirst() == null) throw new IllegalStateException("Incomplete server metrics.");
+                rows.add(java.util.Arrays.asList(row.getFirst().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), row.get(1)));
+            }
+        } catch (Exception problem) { rows.add(List.of(section.toLowerCase(java.util.Locale.ROOT) + " status", "Unavailable with this connection")); }
     }
 
     public static SqlExecutor.QueryResult processes(SqlExecutor executor) throws Exception {

@@ -42,7 +42,7 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
             panel.add(header, BorderLayout.NORTH);
             var tabs = new JTabbedPane();
             var disposers = new ArrayList<Runnable>();
-            var overview = new ServerDataPanel(() -> backend.open(choice), false);
+            var overview = new ServerOverviewPanel(() -> backend.open(choice));
             disposers.add(overview::dispose);
             tabs.addTab("Overview", overview);
             tabs.addTab("Processes", new JPanel());

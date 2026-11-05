@@ -18,6 +18,22 @@ class MySqlAccountServiceTest {
     private final MySqlAccount role = new MySqlAccount("leitura/role", "%");
 
     @Test
+    void globalAndScopedChangesRemainExplicitAndIndependent() throws Exception {
+        var executor = new FakeExecutor();
+        var service = new MySqlAccountService(executor);
+        var plan = service.prepare(service.snapshot(account), List.of(
+            MySqlAccountService.Action.globalPrivilege(GlobalPrivilege.SELECT, true),
+            MySqlAccountService.Action.globalPrivilege(GlobalPrivilege.PROCESS, false),
+            MySqlAccountService.Action.grantPrivilege("data", "table", MySqlAccountService.Privilege.SELECT)));
+        assertEquals(List.of("GRANT SELECT ON *.* TO " + account.sql() + ";",
+            "REVOKE PROCESS ON *.* FROM " + account.sql() + ";",
+            "GRANT SELECT ON `data`.`table` TO " + account.sql() + ";"), plan.statements());
+        assertTrue(executor.executed.isEmpty());
+        assertTrue(service.apply(plan).successful());
+        assertEquals("FLUSH PRIVILEGES;", executor.executed.getLast());
+    }
+
+    @Test
     void readsAccountIdentityAndFailsExplicitlyWhenUserTableIsForbidden() throws Exception {
         var executor = new FakeExecutor();
         var service = new MySqlAccountService(executor);
