@@ -216,12 +216,10 @@ public final class AccountAdminPanel extends JPanel {
     }
 
     private JScrollPane permissionsPage() {
-        var body = new JPanel();
-        body.setLayout(new javax.swing.BoxLayout(body, javax.swing.BoxLayout.Y_AXIS));
+        var body = Forms.scrollColumn();
         body.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 0));
         var global = Forms.section("Global privileges", "Server-wide access · *.* · Check or clear a privilege, then review your changes.", globalPermissions);
         global.setAlignmentX(LEFT_ALIGNMENT);
-        global.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, global.getPreferredSize().height));
         body.add(global);
         body.add(javax.swing.Box.createVerticalStrut(14));
         var scoped = new JPanel(new BorderLayout(0, 10));

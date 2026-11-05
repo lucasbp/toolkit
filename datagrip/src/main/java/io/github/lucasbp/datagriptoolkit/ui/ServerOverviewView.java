@@ -60,6 +60,13 @@ final class ServerOverviewView extends JPanel {
         notice.setText("Could not refresh server information. Check the connection and refresh again.");
     }
 
+    void canceled() {
+        progress.setVisible(false);
+        state.setText("●  Refresh canceled");
+        state.setForeground(muted());
+        notice.setText("Refresh canceled. Previously loaded values and their timestamp are unchanged.");
+    }
+
     void display(SqlExecutor.QueryResult result) {
         var data = new LinkedHashMap<String, String>();
         for (var row : result.rows()) if (row.size() >= 2 && row.getFirst() != null) data.put(row.getFirst(), row.get(1));
@@ -158,7 +165,7 @@ final class ServerOverviewView extends JPanel {
         } catch (RuntimeException ignored) { return "--"; }
     }
 
-    private static Color muted() { var color = UIManager.getColor("Label.disabledForeground"); return color == null ? Color.GRAY : color; }
+    private static Color muted() { return Forms.secondaryForeground(); }
     private static Color accent() { var color = UIManager.getColor("Component.focusColor"); return color == null ? new Color(75, 130, 215) : color; }
 
     private static final class ServerGlyph implements Icon {

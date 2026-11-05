@@ -10,6 +10,10 @@ The workspace has three pages: Overview, Processes and Users & Access. Overview 
 
 Connections reuse their DataGrip colors in the list, workspace header and editor tab. Active-tab highlighting still follows the IDE theme. Services is collapsed while management is selected and restored on exit when previously visible. Existing SQL consoles stay open.
 
+Returning from SQL to the management tab synchronizes the currently selected Database Explorer connection. Each server retains its own initialized pages and pending reviews while the management editor stays open. Failed page initialization offers Retry opening page and can recover on a later visit instead of remaining blank. Closing management disposes its pages; reopening creates a fresh workspace.
+
+Overview and Processes include Cancel refresh. Cancellation stops waiting in the UI, requests worker interruption and rejects late results from that read. It does not issue KILL or promise immediate server-side cancellation. Refresh remains available for retry after a canceled or failed read. The process filter is retained across refreshes and tab changes.
+
 ## Users and access
 
 Users & Access loads accounts for the chosen connection. Search by user or host. One Permissions page combines editable global checkboxes at the top with existing schema/table grants and an inline scoped editor below. Selecting a scoped grant fills its schema, table and privilege controls. Checkboxes represent 30 common static global privileges and generate only changed GRANT or REVOKE statements on *.*. They show direct grants, without expanding inherited role access. Dynamic privileges, GRANT OPTION and unsupported formats remain unchanged and can be inspected in SQL Grants. Roles have their own page. See the [MySQL privilege scope documentation](https://dev.mysql.com/doc/refman/8.4/en/grant.html).
@@ -30,8 +34,8 @@ Refresh DataGrip introspection if tables or columns are missing. Identifiers are
 
 Target: DataGrip 2026.2.6.1, build 262.11879.103, Java 25, Gradle Wrapper 9.8.2 and IntelliJ Platform Gradle Plugin 2.19.0. The declared compatibility range is the 262 line starting at 262.11879.
 
-Run build.ps1 with optional LocalIdePath, JdkPath and ArtifactDirectory arguments. Tests, structural checks and packaging run before the script copies the exact current ZIP and SHA-256 to artifacts/datagrip in the main checkout, including when building from a worktree. That folder is Git-ignored. Current package: server-management-0.5.0.zip. Older install packages are archived.
+Run build.ps1 with optional LocalIdePath, JdkPath and ArtifactDirectory arguments. Tests, structural checks and packaging run before the script copies the exact current ZIP and SHA-256 to artifacts/datagrip in the main checkout, including when building from a worktree. That folder is Git-ignored. Current package: server-management-0.5.1.zip. Older install packages are archived.
 
 Install the ZIP without extracting it using Settings > Plugins > gear > Install Plugin from Disk, then restart when requested. The plugin ID remains io.github.lucasbp.datagrip-toolkit, so this updates the previous installation. The display name and vendor are Server Management and Lucas Passos. The package is not Marketplace-signed.
 
-The workflow tests, packages and verifies compatibility. A matching datagrip-v* tag publishes the installable ZIP and checksum as a prerelease asset. This 0.5.0 package is currently local; it has not been published to GitHub in this iteration. See [validation](docs/VALIDATION.md) for current evidence and limits.
+The workflow tests, packages and verifies compatibility. A matching datagrip-v* tag publishes the installable ZIP and checksum as a prerelease asset. This 0.5.1 package is currently local; it has not been published to GitHub in this iteration. See [validation](docs/VALIDATION.md) for current evidence and limits.

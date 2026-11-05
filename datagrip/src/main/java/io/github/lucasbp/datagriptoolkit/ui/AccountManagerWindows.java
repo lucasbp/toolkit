@@ -150,6 +150,8 @@ public final class AccountManagerWindows implements Disposable {
     }
 
     void enterManagement() {
+        bindExplorer();
+        selectionTimer.restart();
         if (managing) return;
         managing = true;
         var services = ToolWindowManager.getInstance(project).getToolWindow("Services");

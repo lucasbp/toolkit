@@ -8,6 +8,7 @@ import javax.swing.*;
 final class ServerOverviewPanel extends JPanel {
     private final ServerOverviewView view = new ServerOverviewView();
     private final JButton refresh = new JButton("Refresh server info");
+    private final JButton cancel = new JButton("Cancel refresh");
     private final ServerDataPanel.Session session;
     private SwingWorker<SqlExecutor.QueryResult, Void> worker;
     private boolean disposed;
@@ -18,6 +19,9 @@ final class ServerOverviewPanel extends JPanel {
         var tools = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 20, 10));
         refresh.addActionListener(event -> load());
         tools.add(refresh);
+        cancel.setEnabled(false);
+        cancel.addActionListener(event -> cancelLoad());
+        tools.add(cancel);
         add(tools, BorderLayout.NORTH);
         var scroll = new JScrollPane(view);
         scroll.setBorder(BorderFactory.createEmptyBorder());
@@ -29,15 +33,17 @@ final class ServerOverviewPanel extends JPanel {
     private void load() {
         if (disposed || worker != null) return;
         refresh.setEnabled(false);
+        cancel.setEnabled(true);
         view.loading();
         worker = new SwingWorker<>() {
             @Override protected SqlExecutor.QueryResult doInBackground() throws Exception {
                 try (var executor = session.open()) { return ServerMonitor.overview(executor); }
             }
             @Override protected void done() {
-                if (disposed) return;
+                if (disposed || worker != this) return;
                 worker = null;
                 refresh.setEnabled(true);
+                cancel.setEnabled(false);
                 try { view.display(get()); }
                 catch (Exception problem) { view.failed(); }
             }
@@ -45,5 +51,14 @@ final class ServerOverviewPanel extends JPanel {
         worker.execute();
     }
 
-    void dispose() { disposed = true; if (worker != null) worker.cancel(true); }
+    private void cancelLoad() {
+        var pending = worker;
+        worker = null;
+        if (pending != null) pending.cancel(true);
+        refresh.setEnabled(true);
+        cancel.setEnabled(false);
+        view.canceled();
+    }
+
+    void dispose() { disposed = true; cancelLoad(); }
 }

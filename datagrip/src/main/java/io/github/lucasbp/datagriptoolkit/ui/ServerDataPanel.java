@@ -14,6 +14,7 @@ final class ServerDataPanel extends JPanel {
     private final JTable table = new JTable();
     private final JLabel status = new JLabel("Ready");
     private final JButton refresh = new JButton("Refresh");
+    private final JButton cancel = new JButton("Cancel refresh");
     private final JTextField filter = new JTextField(24);
     private SwingWorker<SqlExecutor.QueryResult, Void> worker;
     private boolean disposed;
@@ -24,7 +25,12 @@ final class ServerDataPanel extends JPanel {
         this.processes = processes;
         setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         var toolbar = new JPanel(new BorderLayout(8, 0));
-        toolbar.add(refresh, BorderLayout.WEST);
+        var buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        buttons.add(refresh);
+        buttons.add(cancel);
+        cancel.setEnabled(false);
+        cancel.addActionListener(event -> cancelLoad());
+        toolbar.add(buttons, BorderLayout.WEST);
         if (processes) {
             filter.putClientProperty("JTextField.placeholderText", "Filter processes");
             filter.getAccessibleContext().setAccessibleName("Filter processes");
@@ -49,15 +55,17 @@ final class ServerDataPanel extends JPanel {
     private void load() {
         if (disposed || worker != null) return;
         refresh.setEnabled(false);
+        cancel.setEnabled(true);
         status.setText("Loading...");
         worker = new SwingWorker<>() {
             @Override protected SqlExecutor.QueryResult doInBackground() throws Exception {
                 try (var executor = session.open()) { return processes ? ServerMonitor.processes(executor) : ServerMonitor.overview(executor); }
             }
             @Override protected void done() {
-                if (disposed) return;
+                if (disposed || worker != this) return;
                 worker = null;
                 refresh.setEnabled(true);
+                cancel.setEnabled(false);
                 try {
                     var result = get();
                     var model = new DefaultTableModel(result.columns().toArray(String[]::new), 0) {
@@ -69,6 +77,7 @@ final class ServerDataPanel extends JPanel {
                     filter();
                     status.setText(processes ? result.rows().size() + " processes returned. Visibility depends on your server privileges." : "Server information loaded.");
                 } catch (Exception problem) {
+                    table.setRowSorter(null);
                     table.setModel(new DefaultTableModel());
                     status.setText("Could not load server data. Check the connection and your privileges, then refresh.");
                 }
@@ -81,5 +90,14 @@ final class ServerDataPanel extends JPanel {
         if (table.getRowSorter() instanceof TableRowSorter<?> sorter) sorter.setRowFilter(filter.getText().isBlank() ? null : RowFilter.regexFilter("(?i)" + java.util.regex.Pattern.quote(filter.getText())));
     }
 
-    void dispose() { disposed = true; if (worker != null) worker.cancel(true); }
+    private void cancelLoad() {
+        var pending = worker;
+        worker = null;
+        if (pending != null) pending.cancel(true);
+        refresh.setEnabled(true);
+        cancel.setEnabled(false);
+        status.setText("Refresh canceled. Previously loaded results are unchanged.");
+    }
+
+    void dispose() { disposed = true; cancelLoad(); }
 }

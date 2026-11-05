@@ -20,12 +20,18 @@ public final class ServerMonitor {
     }
 
     private static void append(SqlExecutor executor, List<List<String>> rows, String sql, String section) {
+        if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
         try {
             for (var row : executor.query(sql).rows()) {
                 if (row.size() < 2 || row.getFirst() == null) throw new IllegalStateException("Incomplete server metrics.");
                 rows.add(java.util.Arrays.asList(row.getFirst().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), row.get(1)));
             }
-        } catch (Exception problem) { rows.add(List.of(section.toLowerCase(java.util.Locale.ROOT) + " status", "Unavailable with this connection")); }
+        } catch (java.util.concurrent.CancellationException problem) { throw problem; }
+        catch (Exception problem) {
+            if (problem instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            rows.add(List.of(section.toLowerCase(java.util.Locale.ROOT) + " status", "Unavailable with this connection"));
+        }
     }
 
     public static SqlExecutor.QueryResult processes(SqlExecutor executor) throws Exception {

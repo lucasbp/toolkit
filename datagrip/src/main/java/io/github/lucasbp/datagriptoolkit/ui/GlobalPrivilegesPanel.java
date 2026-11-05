@@ -16,6 +16,9 @@ final class GlobalPrivilegesPanel extends JPanel {
     GlobalPrivilegesPanel(Runnable changed) {
         super(new GridLayout(0, 4, 12, 6));
         setOpaque(false);
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) { adaptColumns(); }
+        });
         for (var privilege : GlobalPrivilege.values()) {
             var checkbox = new JCheckBox(privilege.sql());
             checkbox.setOpaque(false);
@@ -24,6 +27,22 @@ final class GlobalPrivilegesPanel extends JPanel {
             checkbox.addActionListener(event -> { if (!updating) changed.run(); });
             choices.put(privilege, checkbox);
             add(checkbox);
+        }
+    }
+
+    @Override public void doLayout() {
+        adaptColumns();
+        super.doLayout();
+    }
+
+    private void adaptColumns() {
+        if (getWidth() <= 0) return;
+        int cellWidth = choices.values().stream().mapToInt(box -> box.getPreferredSize().width).max().orElse(200) + 12;
+        int columns = Math.max(1, Math.min(4, getWidth() / cellWidth));
+        var layout = (GridLayout) getLayout();
+        if (layout.getColumns() != columns) {
+            layout.setColumns(columns);
+            revalidate();
         }
     }
 

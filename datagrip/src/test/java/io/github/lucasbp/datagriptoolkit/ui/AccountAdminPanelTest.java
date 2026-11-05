@@ -35,6 +35,79 @@ class AccountAdminPanelTest {
     private final MySqlAccount role = new MySqlAccount("leitura/relatorios", "%");
 
     @Test
+    void failedUserReadKeepsTabsUsableAndCanBeRetried() throws Exception {
+        var backend = new FakeBackend();
+        backend.denyUsers = true;
+        var panel = panel(backend);
+        try {
+            onEdt(() -> {
+                field(panel, "connections", JComboBox.class).setSelectedIndex(0);
+                click(panel, "Load users");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                var tabs = descendants(panel, JTabbedPane.class).getFirst();
+                assertTrue(tabs.isEnabled());
+                for (int index : new int[]{2, 1, 0}) tabs.setSelectedIndex(index);
+                assertTrue(button(panel, "Load users").isEnabled());
+                for (var checkbox : descendants(field(panel, "globalPermissions", GlobalPrivilegesPanel.class), javax.swing.JCheckBox.class)) assertFalse(checkbox.isEnabled());
+                backend.denyUsers = false;
+                click(panel, "Load users");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                assertEquals(2, field(panel, "accountModel", javax.swing.DefaultListModel.class).getSize());
+                field(panel, "accounts", JList.class).setSelectedIndex(0);
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                assertTrue(field(panel, "identity", JLabel.class).getText().contains(user.name()));
+                assertTrue(button(panel, "Review changes").isEnabled());
+                return null;
+            });
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void allTabsRemainUsableAndKeepPermissionReviewAfterRepeatedReturns() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        var pages = onEdt(() -> new ManagementPages(List.of(
+            new ManagementPages.Page("Overview", () -> new ConnectionWorkspace.View(new javax.swing.JPanel(), () -> {})),
+            new ManagementPages.Page("Processes", () -> new ConnectionWorkspace.View(new javax.swing.JPanel(), () -> {})),
+            new ManagementPages.Page("Users & Access", () -> new ConnectionWorkspace.View(panel, panel::dispose)))));
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                pages.setSelectedIndex(2);
+                table(panel).setValueAt(true, 0, 1);
+                for (int cycle = 0; cycle < 20; cycle++) {
+                    for (int index : new int[]{2, 1, 0, 2}) descendants(panel, JTabbedPane.class).getFirst().setSelectedIndex(index);
+                    for (int index : new int[]{0, 1, 2}) pages.setSelectedIndex(index);
+                }
+                assertTrue(table(panel).isCellEditable(0, 1));
+                assertTrue(Boolean.TRUE.equals(table(panel).getValueAt(0, 1)));
+                assertTrue(button(panel, "Review changes").isEnabled());
+                click(panel, "Review changes");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                for (int index : new int[]{0, 1, 2}) pages.setSelectedIndex(index);
+                assertTrue(button(panel, "Apply changes").isEnabled());
+                assertTrue(field(panel, "preview", JTextArea.class).getText().contains("GRANT " + role.sql()));
+                click(panel, "Apply changes");
+                return null;
+            });
+            awaitIdle(panel);
+            assertEquals(List.of("GRANT " + role.sql() + " TO " + user.sql() + ";", "FLUSH PRIVILEGES;"), backend.executed);
+        } finally { onEdt(() -> { pages.dispose(); return null; }); }
+    }
+
+    @Test
     void unifiedPermissionsReviewsGlobalAndScopedChangesTogether() throws Exception {
         var backend = new FakeBackend();
         var panel = panel(backend);
@@ -332,6 +405,7 @@ class AccountAdminPanelTest {
     private final class FakeBackend implements AccountAdminPanel.Backend {
         boolean readOnly;
         boolean denyRoles;
+        boolean denyUsers;
         final List<String> grants = new ArrayList<>(List.of("GRANT USAGE ON *.* TO " + user.sql()));
         final List<MySqlAccount> assigned = new ArrayList<>();
         final List<String> executed = new ArrayList<>();
@@ -356,7 +430,10 @@ class AccountAdminPanelTest {
                 public QueryResult query(String sql) throws Exception {
                     if (sql.startsWith("SELECT VERSION()")) return result(List.of(List.of("8.0.40", "0")));
                     if (sql.startsWith("SELECT @@partial_revokes")) return result(List.of(List.of("0")));
-                    if (sql.contains("FROM mysql.user")) return result(List.of(List.of(user.name(), user.host(), "N"), List.of(role.name(), role.host(), "Y")));
+                    if (sql.contains("FROM mysql.user")) {
+                        if (denyUsers) throw new SQLException("Permission denied", "42000", 1142);
+                        return result(List.of(List.of(user.name(), user.host(), "N"), List.of(role.name(), role.host(), "Y")));
+                    }
                     if (sql.startsWith("SHOW GRANTS")) return result(grants.stream().map(List::of).toList());
                     if (sql.contains("FROM mysql.role_edges")) {
                         if (denyRoles) throw new SQLException("Permission denied", "42000", 1142);

@@ -8,6 +8,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GlobalPrivilegesPanelTest {
+    @Test void narrowingTheEditorReflowsPrivilegesWithoutDroppingChoices() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = new GlobalPrivilegesPanel(() -> {});
+            panel.setSize(520, 600);
+            panel.doLayout();
+            assertEquals(GlobalPrivilege.values().length, panel.getComponentCount());
+            for (var component : panel.getComponents()) assertTrue(component.getX() + component.getWidth() <= panel.getWidth());
+            assertTrue(((java.awt.GridLayout) panel.getLayout()).getColumns() <= 2);
+            panel.setSize(1500, 600);
+            panel.doLayout();
+            assertEquals(4, ((java.awt.GridLayout) panel.getLayout()).getColumns());
+        });
+    }
     @Test void clearingOnePrivilegeFromAllGeneratesOnlyThatRevokeAndCanBeUndone() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var panel = new GlobalPrivilegesPanel(() -> {});
