@@ -1,3 +1,11 @@
+# Compatibility update: Server Management 0.5.4
+
+Checked on 2026-11-12. Installed DataGrip is 2026.3, build 263.7307.216. Its log explicitly rejected Server Management 0.5.3 because until-build was 262.*. No database operation was needed to diagnose this.
+
+Version 0.5.4 retains the 262.11879 minimum, removes the upper metadata cap and builds against the cached 2026.2.6.1 SDK. All 130 tests and plugin structure checks passed. The packaged descriptor was inspected and contains no until-build attribute. Plugin Verifier passed against DB-262.11879.103 and DB-263.7307.216. Both are Compatible. The existing two experimental ColorBunch usages remain; 2026.3 additionally marks two FileEditorManager.openFile calls as deprecated, but still compatible.
+
+The CI workflow resolves the latest stable DataGrip from the official JetBrains release feed, verifies it alongside 2026.2.6.1 and adds a weekly check. These workflow changes are local until pushed. Future releases can still contain incompatible APIs; open-ended metadata avoids a version-number rejection, not an API guarantee. No real database or credentials were used. New local package: artifacts/datagrip/server-management-0.5.4.zip and SHA-256. Previous packages are retained in archive.
+
 # Validation: Server Management 0.5.3
 
 Validated locally on 2026-11-05 against DataGrip 2026.2.6.1, build 262.11879.103, Java 25 and Gradle 9.8.2.

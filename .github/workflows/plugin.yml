@@ -13,6 +13,8 @@ on:
       - 'datagrip/**'
       - '.github/workflows/plugin.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * 1'
 
 permissions:
   contents: read
@@ -49,7 +51,11 @@ jobs:
       - name: Verify DataGrip compatibility
         shell: pwsh
         run: |
-          ./gradlew.bat --no-daemon verifyPlugin
+          $release = Invoke-RestMethod -Uri 'https://data.services.jetbrains.com/products/releases?code=DG&latest=true&type=release' -TimeoutSec 30
+          $latestVersion = $release.DG[0].version
+          if ($latestVersion -notmatch '^\d{4}\.\d+(\.\d+)*$') { throw 'Invalid DataGrip release version.' }
+          $versions = (@('2026.2.6.1', $latestVersion) | Select-Object -Unique) -join ','
+          ./gradlew.bat --no-daemon verifyPlugin "-PverificationIdeVersions=$versions"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7.0.2
         with:
