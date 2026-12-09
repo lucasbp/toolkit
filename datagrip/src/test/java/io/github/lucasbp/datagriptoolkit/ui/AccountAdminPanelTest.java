@@ -35,6 +35,185 @@ class AccountAdminPanelTest {
     private final MySqlAccount role = new MySqlAccount("leitura/relatorios", "%");
 
     @Test
+    void selectingMultiplePrivilegesCreatesADraftImmediatelyAndRequiresReviewBeforeApply() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
+                assertEquals("*", field(panel, "tables", JComboBox.class).getSelectedItem());
+                field(panel, "privilege", PrivilegeChoices.class).select(java.util.Set.of(MySqlAccountService.Privilege.SELECT, MySqlAccountService.Privilege.INSERT, MySqlAccountService.Privilege.UPDATE));
+                click(panel, "Grant privilege");
+                var sql = field(panel, "preview", JTextArea.class).getText();
+                assertTrue(sql.contains("Draft"));
+                for (var privilege : List.of("SELECT", "INSERT", "UPDATE")) assertTrue(sql.contains("GRANT " + privilege + " ON `nuria\\_data`.* TO " + user.sql()));
+                assertFalse(button(panel, "Apply changes").isEnabled());
+                assertTrue(backend.executed.isEmpty());
+                click(panel, "Review changes");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                assertTrue(button(panel, "Apply changes").isEnabled());
+                click(panel, "Apply changes");
+                return null;
+            });
+            awaitIdle(panel);
+            assertEquals(4, backend.executed.size());
+            assertEquals("FLUSH PRIVILEGES;", backend.executed.getLast());
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void blankTableMeansSchemaAndMultipleRevokesKeepAnExplicitTable() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
+                field(panel, "tables", JComboBox.class).setSelectedItem("");
+                click(panel, "Grant privilege");
+                assertTrue(field(panel, "preview", JTextArea.class).getText().contains("ON `nuria\\_data`.*"));
+                click(panel, "Discard changes");
+                field(panel, "tables", JComboBox.class).setSelectedItem("users");
+                field(panel, "privilege", PrivilegeChoices.class).select(java.util.Set.of(MySqlAccountService.Privilege.SELECT, MySqlAccountService.Privilege.INSERT));
+                click(panel, "Revoke privilege");
+                var sql = field(panel, "preview", JTextArea.class).getText();
+                assertTrue(sql.contains("REVOKE SELECT ON `nuria_data`.`users` FROM " + user.sql()));
+                assertTrue(sql.contains("REVOKE INSERT ON `nuria_data`.`users` FROM " + user.sql()));
+                assertFalse(button(panel, "Apply changes").isEnabled());
+                return null;
+            });
+            assertTrue(backend.executed.isEmpty());
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void failedUserReadKeepsTabsUsableAndCanBeRetried() throws Exception {
+        var backend = new FakeBackend();
+        backend.denyUsers = true;
+        var panel = panel(backend);
+        try {
+            onEdt(() -> {
+                field(panel, "connections", JComboBox.class).setSelectedIndex(0);
+                click(panel, "Load users");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                var tabs = descendants(panel, JTabbedPane.class).getFirst();
+                assertTrue(tabs.isEnabled());
+                for (int index : new int[]{2, 1, 0}) tabs.setSelectedIndex(index);
+                assertTrue(button(panel, "Load users").isEnabled());
+                for (var checkbox : descendants(field(panel, "globalPermissions", GlobalPrivilegesPanel.class), javax.swing.JCheckBox.class)) assertFalse(checkbox.isEnabled());
+                backend.denyUsers = false;
+                click(panel, "Load users");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                assertEquals(2, field(panel, "accountModel", javax.swing.DefaultListModel.class).getSize());
+                field(panel, "accounts", JList.class).setSelectedIndex(0);
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                assertTrue(field(panel, "identity", JLabel.class).getText().contains(user.name()));
+                assertTrue(button(panel, "Review changes").isEnabled());
+                return null;
+            });
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void allTabsRemainUsableAndKeepPermissionReviewAfterRepeatedReturns() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        var pages = onEdt(() -> new ManagementPages(List.of(
+            new ManagementPages.Page("Overview", () -> new ConnectionWorkspace.View(new javax.swing.JPanel(), () -> {})),
+            new ManagementPages.Page("Processes", () -> new ConnectionWorkspace.View(new javax.swing.JPanel(), () -> {})),
+            new ManagementPages.Page("Users & Access", () -> new ConnectionWorkspace.View(panel, panel::dispose)))));
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                pages.setSelectedIndex(2);
+                table(panel).setValueAt(true, 0, 1);
+                for (int cycle = 0; cycle < 20; cycle++) {
+                    for (int index : new int[]{2, 1, 0, 2}) descendants(panel, JTabbedPane.class).getFirst().setSelectedIndex(index);
+                    for (int index : new int[]{0, 1, 2}) pages.setSelectedIndex(index);
+                }
+                assertTrue(table(panel).isCellEditable(0, 1));
+                assertTrue(Boolean.TRUE.equals(table(panel).getValueAt(0, 1)));
+                assertTrue(button(panel, "Review changes").isEnabled());
+                click(panel, "Review changes");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                for (int index : new int[]{0, 1, 2}) pages.setSelectedIndex(index);
+                assertTrue(button(panel, "Apply changes").isEnabled());
+                assertTrue(field(panel, "preview", JTextArea.class).getText().contains("GRANT " + role.sql()));
+                click(panel, "Apply changes");
+                return null;
+            });
+            awaitIdle(panel);
+            assertEquals(List.of("GRANT " + role.sql() + " TO " + user.sql() + ";", "FLUSH PRIVILEGES;"), backend.executed);
+        } finally { onEdt(() -> { pages.dispose(); return null; }); }
+    }
+
+    @Test
+    void unifiedPermissionsReviewsGlobalAndScopedChangesTogether() throws Exception {
+        var backend = new FakeBackend();
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                var tabs = descendants(panel, JTabbedPane.class).getFirst();
+                assertEquals(List.of("Permissions", "Roles", "SQL Grants"), java.util.stream.IntStream.range(0, tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
+                var global = field(panel, "globalPermissions", GlobalPrivilegesPanel.class);
+                var select = descendants(global, javax.swing.JCheckBox.class).stream().filter(box -> box.getText().equals("SELECT")).findFirst().orElseThrow();
+                assertTrue(select.isEnabled());
+                select.doClick(0);
+                field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
+                click(panel, "Grant privilege");
+                click(panel, "Review changes");
+                return null;
+            });
+            awaitIdle(panel);
+            onEdt(() -> {
+                var sql = field(panel, "preview", JTextArea.class).getText();
+                assertTrue(sql.contains("GRANT SELECT ON *.* TO " + user.sql()));
+                assertTrue(sql.contains("GRANT SELECT ON `nuria\\_data`.* TO " + user.sql()));
+                assertFalse(sql.contains("REVOKE"));
+                click(panel, "Apply changes");
+                return null;
+            });
+            awaitIdle(panel);
+            assertEquals(3, backend.executed.size());
+            assertEquals("FLUSH PRIVILEGES;", backend.executed.getLast());
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
+    void selectingExistingScopedGrantFillsTheInlineEditor() throws Exception {
+        var backend = new FakeBackend();
+        backend.grants.add("GRANT UPDATE ON `nuria_data`.`users` TO " + user.sql());
+        var panel = panel(backend);
+        try {
+            loadUser(panel);
+            onEdt(() -> {
+                field(panel, "currentPermissions", JTable.class).setRowSelectionInterval(0, 0);
+                assertEquals("nuria_data", field(panel, "schemas", JComboBox.class).getSelectedItem());
+                assertEquals("users", field(panel, "tables", JComboBox.class).getSelectedItem());
+                assertEquals(List.of(MySqlAccountService.Privilege.UPDATE), field(panel, "privilege", PrivilegeChoices.class).selected());
+                return null;
+            });
+        } finally { onEdt(() -> { panel.dispose(); return null; }); }
+    }
+
+    @Test
     void contextOpeningLoadsOnlyTheSelectedConnectionWithoutMutations() throws Exception {
         var backend = new FakeBackend();
         var panel = onEdt(() -> new AccountAdminPanel(backend, "production"));
@@ -147,7 +326,6 @@ class AccountAdminPanelTest {
         try {
             loadUser(panel);
             onEdt(() -> {
-                field(panel, "scope", JComboBox.class).setSelectedIndex(1);
                 field(panel, "schemas", JComboBox.class).setSelectedItem("nuria_data");
                 field(panel, "tables", JComboBox.class).setSelectedItem("users");
                 click(panel, "Grant privilege");
@@ -181,10 +359,10 @@ class AccountAdminPanelTest {
             });
             awaitIdle(panel);
             onEdt(() -> {
-                panel.setSize(1180, 780);
+                panel.setSize(1440, 1180);
                 panel.addNotify();
                 layout(panel);
-                var image = new BufferedImage(1180, 780, BufferedImage.TYPE_INT_ARGB);
+                var image = new BufferedImage(1440, 1180, BufferedImage.TYPE_INT_ARGB);
                 var graphics = image.createGraphics();
                 graphics.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 panel.paint(graphics);
@@ -194,7 +372,7 @@ class AccountAdminPanelTest {
                 assertTrue(ImageIO.write(image, "png", output.toFile()));
                 descendants(panel, JTabbedPane.class).getFirst().setSelectedIndex(0);
                 layout(panel);
-                var permissionsImage = new BufferedImage(1180, 780, BufferedImage.TYPE_INT_ARGB);
+                var permissionsImage = new BufferedImage(1440, 1180, BufferedImage.TYPE_INT_ARGB);
                 var permissionsGraphics = permissionsImage.createGraphics();
                 panel.paint(permissionsGraphics);
                 permissionsGraphics.dispose();
@@ -281,6 +459,7 @@ class AccountAdminPanelTest {
     private final class FakeBackend implements AccountAdminPanel.Backend {
         boolean readOnly;
         boolean denyRoles;
+        boolean denyUsers;
         final List<String> grants = new ArrayList<>(List.of("GRANT USAGE ON *.* TO " + user.sql()));
         final List<MySqlAccount> assigned = new ArrayList<>();
         final List<String> executed = new ArrayList<>();
@@ -305,7 +484,10 @@ class AccountAdminPanelTest {
                 public QueryResult query(String sql) throws Exception {
                     if (sql.startsWith("SELECT VERSION()")) return result(List.of(List.of("8.0.40", "0")));
                     if (sql.startsWith("SELECT @@partial_revokes")) return result(List.of(List.of("0")));
-                    if (sql.contains("FROM mysql.user")) return result(List.of(List.of(user.name(), user.host(), "N"), List.of(role.name(), role.host(), "Y")));
+                    if (sql.contains("FROM mysql.user")) {
+                        if (denyUsers) throw new SQLException("Permission denied", "42000", 1142);
+                        return result(List.of(List.of(user.name(), user.host(), "N"), List.of(role.name(), role.host(), "Y")));
+                    }
                     if (sql.startsWith("SHOW GRANTS")) return result(grants.stream().map(List::of).toList());
                     if (sql.contains("FROM mysql.role_edges")) {
                         if (denyRoles) throw new SQLException("Permission denied", "42000", 1142);

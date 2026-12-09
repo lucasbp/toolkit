@@ -16,6 +16,21 @@ public final class GrantSummary {
     private GrantSummary() {
     }
 
+    public record Target(String schema, String table) {}
+
+    public static Target target(String scope) {
+        String name = "(?:`(?:``|[^`])+`|[A-Za-z0-9_$]+)";
+        var match = java.util.regex.Pattern.compile("^(" + name + ")\\s*\\.\\s*(\\*|" + name + ")$").matcher(scope);
+        if (!match.matches()) return null;
+        String schema = unquote(match.group(1));
+        String table = match.group(2).equals("*") ? null : unquote(match.group(2));
+        return new Target(schema, table);
+    }
+
+    private static String unquote(String value) {
+        return value.startsWith("`") ? value.substring(1, value.length() - 1).replace("``", "`") : value;
+    }
+
     public static List<Entry> summarize(List<String> grants) {
         Objects.requireNonNull(grants, "Provide grants to display.");
         List<Entry> entries = new ArrayList<>(grants.size());

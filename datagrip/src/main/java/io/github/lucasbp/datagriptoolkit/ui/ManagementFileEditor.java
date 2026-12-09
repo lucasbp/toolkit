@@ -8,7 +8,6 @@ import io.github.lucasbp.datagriptoolkit.mysql.SqlExecutor;
 import java.awt.BorderLayout;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
-import java.util.ArrayList;
 import java.util.List;
 import javax.swing.*;
 
@@ -40,34 +39,24 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
             var color = ConnectionColors.color(project, choice.id());
             if (color != null) header.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(4, 0, 0, 0, color), header.getBorder()));
             panel.add(header, BorderLayout.NORTH);
-            var tabs = new JTabbedPane();
-            var disposers = new ArrayList<Runnable>();
-            var overview = new ServerDataPanel(() -> backend.open(choice), false);
-            disposers.add(overview::dispose);
-            tabs.addTab("Overview", overview);
-            tabs.addTab("Processes", new JPanel());
-            tabs.addTab("Users & Access", new JPanel());
-            var loaded = new boolean[]{true, false, false};
-            tabs.addChangeListener(event -> {
-                int index = tabs.getSelectedIndex();
-                if (loaded[index]) return;
-                loaded[index] = true;
-                if (index == 1) {
-                    var processes = new ServerDataPanel(() -> backend.open(choice), true);
-                    disposers.add(processes::dispose);
-                    tabs.setComponentAt(index, processes);
-                } else {
+            var tabs = new ManagementPages(List.of(
+                new ManagementPages.Page("Overview", () -> {
+                    var overview = new ServerOverviewPanel(() -> bridge.monitorExecutor(choice.id()));
+                    return new ConnectionWorkspace.View(overview, overview::dispose);
+                }),
+                new ManagementPages.Page("Processes", () -> {
+                    var processes = new ServerDataPanel(() -> bridge.monitorExecutor(choice.id()), true);
+                    return new ConnectionWorkspace.View(processes, processes::dispose);
+                }),
+                new ManagementPages.Page("Users & Access", () -> {
                     var admin = new AccountAdminPanel(backend, choice.id());
-                    disposers.add(admin::dispose);
-                    tabs.setComponentAt(index, admin);
-                }
-            });
+                    return new ConnectionWorkspace.View(admin, admin::dispose);
+                })));
             panel.add(tabs, BorderLayout.CENTER);
             panel.putClientProperty("management.tabs", tabs);
-            return new ConnectionWorkspace.View(panel, () -> disposers.forEach(Runnable::run));
+            return new ConnectionWorkspace.View(panel, tabs::dispose);
         }, () -> project.getService(AccountManagerWindows.class).focusExplorer());
         workspace.onSelectionChanged(id -> {
-            file.connectionId = id;
             com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).updateFileColor(file);
         });
     }
@@ -78,9 +67,9 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
         if (section >= 0 && section <= 2 && view != null && view.getClientProperty("management.tabs") instanceof JTabbedPane tabs) tabs.setSelectedIndex(section);
     }
     void selectConnection(String id) {
+        if (!java.util.Objects.equals(file.connectionId, id)) throw new IllegalArgumentException("Open a separate Server Management tab for this connection.");
         workspace.refresh();
         workspace.select(id);
-        file.connectionId = workspace.selectedId();
     }
     @Override public JComponent getComponent() { return workspace; }
     @Override public JComponent getPreferredFocusedComponent() { return workspace; }
@@ -91,7 +80,7 @@ final class ManagementFileEditor extends UserDataHolderBase implements FileEdito
     @Override public boolean isValid() { return !disposed && file.isValid(); }
     @Override public void addPropertyChangeListener(PropertyChangeListener listener) { changes.addPropertyChangeListener(listener); }
     @Override public void removePropertyChangeListener(PropertyChangeListener listener) { changes.removePropertyChangeListener(listener); }
-    @Override public void selectNotify() { project.getService(AccountManagerWindows.class).enterManagement(); }
+    @Override public void selectNotify() { workspace.refresh(); project.getService(AccountManagerWindows.class).enterManagement(); }
     @Override public void deselectNotify() { project.getService(AccountManagerWindows.class).leaveManagement(); }
     @Override public void dispose() {
         disposed = true;

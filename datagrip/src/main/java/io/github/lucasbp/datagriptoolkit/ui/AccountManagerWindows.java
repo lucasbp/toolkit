@@ -16,31 +16,16 @@ import com.intellij.openapi.wm.ToolWindowManager;
 import java.awt.Component;
 import java.awt.Container;
 import javax.swing.JTree;
-import javax.swing.Timer;
-import javax.swing.event.TreeSelectionListener;
 
 @Service(Service.Level.PROJECT)
 public final class AccountManagerWindows implements Disposable {
     private final Project project;
-    private ManagementFile file;
+    private final java.util.Map<String, ManagementFile> files = new java.util.HashMap<>();
     private boolean managing;
     private boolean restoreServices;
-    private JTree explorerTree;
-    private final Timer selectionTimer;
-    private final TreeSelectionListener selectionListener;
-    private javax.swing.JComponent explorerComponent;
-    private final java.awt.event.HierarchyListener explorerVisibilityListener;
 
     public AccountManagerWindows(Project project) {
         this.project = project;
-        explorerVisibilityListener = event -> {
-            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) {
-                ApplicationManager.getApplication().invokeLater(() -> { if (!project.isDisposed()) bindExplorer(); });
-            }
-        };
-        selectionTimer = new Timer(150, event -> followExplorerSelection());
-        selectionTimer.setRepeats(false);
-        selectionListener = event -> selectionTimer.restart();
     }
 
     static String sourceId(com.intellij.psi.PsiElement element) {
@@ -82,8 +67,8 @@ public final class AccountManagerWindows implements Disposable {
 
     void open(String id, int section) {
         var bridge = new SqlConsoleBridge(project);
-        if (id != null) bridge.source(id);
-        if (file == null) file = new ManagementFile("Server Management", null);
+        String name = id == null ? "Server Management" : "Server · " + bridge.source(id).source().getName();
+        var file = files.computeIfAbsent(id, key -> new ManagementFile(name, key));
         var editors = FileEditorManager.getInstance(project).openFile(file, true);
         for (var editor : editors) if (editor instanceof ManagementFileEditor management) {
             management.selectConnection(id);
@@ -91,7 +76,6 @@ public final class AccountManagerWindows implements Disposable {
         }
         var launcher = ToolWindowManager.getInstance(project).getToolWindow("Server Management");
         if (launcher != null && launcher.isVisible()) launcher.hide();
-        bindExplorer();
         if (id == null) focusExplorer();
     }
 
@@ -100,42 +84,9 @@ public final class AccountManagerWindows implements Disposable {
         if (window == null) return;
         window.activate(() -> {
             if (project.isDisposed()) return;
-            bindExplorer();
             var view = DatabaseView.getDatabaseViewIfVisible(project);
             if (view != null && view.getPanel() != null) view.getPanel().requestFocusOnTree();
-            followExplorerSelection();
         });
-    }
-
-    private void bindExplorer() {
-        var window = ToolWindowManager.getInstance(project).getToolWindow("Database");
-        var component = window == null ? null : window.getComponent();
-        if (component != explorerComponent) {
-            if (explorerComponent != null) explorerComponent.removeHierarchyListener(explorerVisibilityListener);
-            explorerComponent = component;
-            if (component != null) component.addHierarchyListener(explorerVisibilityListener);
-        }
-        var view = DatabaseView.getDatabaseViewIfVisible(project);
-        var tree = view == null || view.getPanel() == null ? null : findTree(view.getPanel().getTreeComponent());
-        if (tree == explorerTree) return;
-        if (explorerTree != null) explorerTree.removeTreeSelectionListener(selectionListener);
-        explorerTree = tree;
-        if (tree != null) tree.addTreeSelectionListener(selectionListener);
-    }
-
-    private void followExplorerSelection() {
-        if (project.isDisposed()) return;
-        if (!(FileEditorManager.getInstance(project).getSelectedEditor() instanceof ManagementFileEditor management)) return;
-        if (DatabaseView.getDatabaseViewIfVisible(project) == null) return;
-        String id = ReadAction.computeBlocking(() -> {
-            var view = DatabaseView.getDatabaseViewIfVisible(project);
-            if (view == null || view.getPanel() == null) return null;
-            var context = DataManager.getInstance().getDataContext(view.getPanel());
-            return sourceId(CommonDataKeys.PSI_ELEMENT.getData(context));
-        });
-        if (java.util.Objects.equals(id, management.connectionId())) return;
-        try { management.selectConnection(id); }
-        catch (IllegalArgumentException problem) { management.selectConnection(null); }
     }
 
     private static JTree findTree(Component component) {
@@ -168,11 +119,6 @@ public final class AccountManagerWindows implements Disposable {
     }
 
     @Override public void dispose() {
-        selectionTimer.stop();
-        if (explorerTree != null) explorerTree.removeTreeSelectionListener(selectionListener);
-        if (explorerComponent != null) explorerComponent.removeHierarchyListener(explorerVisibilityListener);
-        explorerComponent = null;
-        explorerTree = null;
-        file = null;
+        files.clear();
     }
 }

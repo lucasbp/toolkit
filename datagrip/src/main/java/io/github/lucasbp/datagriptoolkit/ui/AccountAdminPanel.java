@@ -54,13 +54,15 @@ public final class AccountAdminPanel extends JPanel {
     private final JTextArea status = new JTextArea("No connection selected.", 2, 40);
     private final JTextArea grants = textArea(8);
     private final JTable currentPermissions = new JTable();
-    private final JTable globalPermissions = new JTable();
+    private final GlobalPrivilegesPanel globalPermissions = new GlobalPrivilegesPanel(() -> {
+        invalidatePlan();
+        status.setText("Global privilege changes are pending. Review before applying.");
+    });
     private final JTextArea preview = textArea(6);
     private final JTable roles = new JTable();
     private final JComboBox<String> schemas = new JComboBox<>();
     private final JComboBox<String> tables = new JComboBox<>();
-    private final JComboBox<String> scope = new JComboBox<>(new String[]{"Entire schema", "Specific table"});
-    private final JComboBox<MySqlAccountService.Privilege> privilege = new JComboBox<>(MySqlAccountService.Privilege.values());
+    private final PrivilegeChoices privilege = new PrivilegeChoices();
     private final DefaultListModel<MySqlAccountService.Action> changes = new DefaultListModel<>();
     private final JList<MySqlAccountService.Action> pending = new JList<>(changes);
     private final JCheckBox flush = new JCheckBox("Run FLUSH PRIVILEGES after applying changes", true);
@@ -93,7 +95,7 @@ public final class AccountAdminPanel extends JPanel {
         status.setOpaque(false);
         status.setFont(identity.getFont());
         var toolbar = new JPanel(new BorderLayout(8, 0));
-        toolbar.add(connections, BorderLayout.CENTER);
+        if (connectionId == null) toolbar.add(connections, BorderLayout.CENTER);
         var tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         if (connectionId == null) button(tools, "Connections", this::refreshConnections);
         button(tools, "Load users", this::loadAccounts);
@@ -133,10 +135,8 @@ public final class AccountAdminPanel extends JPanel {
         header.add(detail);
         editor.add(header, BorderLayout.NORTH);
         var tabs = new JTabbedPane();
-        tabs.addTab("Global Privileges", new JScrollPane(globalPermissions));
-        tabs.addTab("Schema & Table Privileges", new JScrollPane(currentPermissions));
+        tabs.addTab("Permissions", permissionsPage());
         tabs.addTab("Roles", new JScrollPane(roles));
-        tabs.addTab("Edit Schema Privileges", permissionEditor());
         tabs.addTab("SQL Grants", new JScrollPane(grants));
         editor.add(tabs, BorderLayout.CENTER);
         var split = Forms.split(browser, editor, 240);
@@ -166,7 +166,9 @@ public final class AccountAdminPanel extends JPanel {
         renderer.putClientProperty("html.disable", Boolean.TRUE);
         roles.setDefaultRenderer(Object.class, renderer);
         currentPermissions.setDefaultRenderer(Object.class, renderer);
-        globalPermissions.setDefaultRenderer(Object.class, renderer);
+        currentPermissions.getSelectionModel().addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) selectPermissionTarget();
+        });
         refreshConnections();
         if (connectionId != null) {
             connections.setEnabled(false);
@@ -179,22 +181,29 @@ public final class AccountAdminPanel extends JPanel {
     private JPanel permissionEditor() {
         var panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        var form = Forms.stack();
+        var form = new JPanel(new GridLayout(1, 2, 10, 0));
         schemas.setEditable(true);
         tables.setEditable(true);
-        Forms.field(form, "Scope", scope);
-        Forms.field(form, "Schema", schemas);
-        Forms.field(form, "Table", tables);
-        Forms.field(form, "Privilege", privilege);
-        tables.setEnabled(false);
-        scope.addActionListener(event -> tables.setEnabled(scope.getSelectedIndex() == 1));
+        for (var entry : java.util.List.of(new Object[]{"Schema", schemas}, new Object[]{"Table (optional, * = all tables)", tables})) {
+            var field = new JPanel(new BorderLayout(0, 5));
+            field.add(new JLabel((String) entry[0]), BorderLayout.NORTH);
+            field.add((javax.swing.JComponent) entry[1], BorderLayout.CENTER);
+            form.add(field);
+        }
+        tables.setToolTipText("Choose a table, or leave * / blank for all tables in the selected schema.");
         schemas.addActionListener(event -> fillTables());
         var buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
         button(buttons, "Grant privilege", () -> addPermission(false));
         button(buttons, "Revoke privilege", () -> addPermission(true));
         button(buttons, "Remove from review", () -> { if (pending.getSelectedIndex() >= 0) { changes.remove(pending.getSelectedIndex()); invalidatePlan(); } });
-        form.add(buttons);
-        panel.add(form, BorderLayout.NORTH);
+        var controls = new JPanel(new BorderLayout(0, 8));
+        controls.add(form, BorderLayout.NORTH);
+        var choices = new JPanel(new BorderLayout(0, 4));
+        choices.add(new JLabel("Privileges · select one or more"), BorderLayout.NORTH);
+        choices.add(privilege, BorderLayout.CENTER);
+        controls.add(choices, BorderLayout.CENTER);
+        controls.add(buttons, BorderLayout.SOUTH);
+        panel.add(controls, BorderLayout.NORTH);
         pending.setCellRenderer(new DefaultListCellRenderer() {
             @Override public java.awt.Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focused) {
                 super.getListCellRendererComponent(list, value, index, selected, focused);
@@ -203,8 +212,47 @@ public final class AccountAdminPanel extends JPanel {
                 return this;
             }
         });
+        pending.setVisibleRowCount(3);
         panel.add(new JScrollPane(pending), BorderLayout.CENTER);
         return panel;
+    }
+
+    private JScrollPane permissionsPage() {
+        var body = Forms.scrollColumn();
+        body.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 0));
+        var global = Forms.section("Global privileges", "Server-wide access · *.* · Check or clear a privilege, then review your changes.", globalPermissions);
+        global.setAlignmentX(LEFT_ALIGNMENT);
+        body.add(global);
+        body.add(javax.swing.Box.createVerticalStrut(14));
+        var scoped = new JPanel(new BorderLayout(0, 10));
+        var existing = new JScrollPane(currentPermissions);
+        existing.setPreferredSize(new java.awt.Dimension(600, 145));
+        scoped.add(existing, BorderLayout.CENTER);
+        scoped.add(permissionEditor(), BorderLayout.SOUTH);
+        var schemasCard = Forms.section("Schema & table access", "Select an existing grant to load its target, or choose a schema and add a grant below.", scoped);
+        schemasCard.setAlignmentX(LEFT_ALIGNMENT);
+        body.add(schemasCard);
+        var scroll = new JScrollPane(body);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        return scroll;
+    }
+
+    private void selectPermissionTarget() {
+        int row = currentPermissions.getSelectedRow();
+        if (snapshot == null || row < 0) return;
+        var target = GrantSummary.target(String.valueOf(currentPermissions.getValueAt(row, 1)));
+        if (target == null) return;
+        String schema = target.schema();
+        if (!Boolean.TRUE.equals(snapshot.serverInfo().partialRevokes())) schema = schema.replace("\\_", "_").replace("\\%", "%");
+        schemas.setSelectedItem(schema);
+        tables.setSelectedItem(target.table() == null ? "*" : target.table());
+        var selected = java.util.EnumSet.noneOf(MySqlAccountService.Privilege.class);
+        for (String token : String.valueOf(currentPermissions.getValueAt(row, 2)).split(",")) {
+            try { selected.add(MySqlAccountService.Privilege.valueOf(token.strip().replace(' ', '_'))); }
+            catch (IllegalArgumentException ignored) {}
+        }
+        privilege.select(selected);
     }
 
     private void refreshConnections() {
@@ -276,7 +324,7 @@ public final class AccountAdminPanel extends JPanel {
         changes.clear();
         grants.setText("");
         currentPermissions.setModel(new DefaultTableModel());
-        globalPermissions.setModel(new DefaultTableModel());
+        globalPermissions.snapshot(null);
         roles.setModel(new DefaultTableModel());
         roleChoices = List.of();
         identity.setText("Select a user");
@@ -293,16 +341,11 @@ public final class AccountAdminPanel extends JPanel {
         var permissionsModel = new DefaultTableModel(new String[]{"Type", "Schema / table", "Privileges"}, 0) {
             @Override public boolean isCellEditable(int row, int column) { return false; }
         };
-        var globals = new DefaultTableModel(new String[]{"Scope", "Privileges"}, 0) {
-            @Override public boolean isCellEditable(int row, int column) { return false; }
-        };
         for (var permission : GrantSummary.summarize(current.grants())) {
-            if (permission.global()) globals.addRow(new Object[]{permission.scope(), permission.privileges()});
-            else if (permission.kind().equals("Privilege")) permissionsModel.addRow(new Object[]{permission.kind(), permission.scope(), permission.privileges()});
+            if (!permission.global() && permission.kind().equals("Privilege")) permissionsModel.addRow(new Object[]{permission.kind(), permission.scope(), permission.privileges()});
         }
         currentPermissions.setModel(permissionsModel);
-        globalPermissions.setModel(globals);
-        globalPermissions.setRowHeight(Math.max(28, globalPermissions.getRowHeight()));
+        globalPermissions.snapshot(current);
         currentPermissions.setRowHeight(Math.max(28, currentPermissions.getRowHeight()));
         roles.setRowHeight(Math.max(28, roles.getRowHeight()));
         var candidates = new LinkedHashSet<MySqlAccount>();
@@ -337,18 +380,23 @@ public final class AccountAdminPanel extends JPanel {
     private void fillTables() {
         String schema = input(schemas);
         tables.removeAllItems();
+        tables.addItem("*");
         for (var item : metadata) if (item.schema().equals(schema)) tables.addItem(item.name());
-        tables.setSelectedIndex(-1);
+        tables.setSelectedItem("*");
     }
 
     private void addPermission(boolean revoke) {
         if (snapshot == null) throw new IllegalArgumentException("Select and load a user.");
         String schema = input(schemas);
-        String table = scope.getSelectedIndex() == 1 ? input(tables) : null;
-        if (schema.isBlank() || table != null && table.isBlank()) throw new IllegalArgumentException("Choose a schema and, when needed, a specific table.");
-        var selected = (MySqlAccountService.Privilege) privilege.getSelectedItem();
-        var action = revoke ? MySqlAccountService.Action.revokePrivilege(schema, table, selected) : MySqlAccountService.Action.grantPrivilege(schema, table, selected);
-        if (!java.util.Collections.list(changes.elements()).contains(action)) changes.addElement(action);
+        String table = input(tables).strip();
+        if (table.isBlank() || table.equals("*")) table = null;
+        if (schema.isBlank()) throw new IllegalArgumentException("Choose a schema.");
+        var selected = privilege.selected();
+        if (selected.isEmpty()) throw new IllegalArgumentException("Select at least one privilege.");
+        for (var item : selected) {
+            var action = revoke ? MySqlAccountService.Action.revokePrivilege(schema, table, item) : MySqlAccountService.Action.grantPrivilege(schema, table, item);
+            if (!java.util.Collections.list(changes.elements()).contains(action)) changes.addElement(action);
+        }
         invalidatePlan();
         status.setText("Change added to the review for " + display(snapshot.account()) + ".");
     }
@@ -365,6 +413,7 @@ public final class AccountAdminPanel extends JPanel {
             if (!snapshot.defaultRoles().contains(role) && byDefault) result.add(MySqlAccountService.Action.addDefaultRole(role));
         }
         result.addAll(java.util.Collections.list(changes.elements()));
+        result.addAll(globalPermissions.actions());
         return result;
     }
 
@@ -507,7 +556,18 @@ public final class AccountAdminPanel extends JPanel {
     }
 
     private void discard() { if (snapshot != null) showSnapshot(snapshot); else invalidatePlan(); }
-    private void invalidatePlan() { plan = null; identityPlan = null; preview.setText(""); apply.setEnabled(false); }
+    private void invalidatePlan() {
+        plan = null;
+        identityPlan = null;
+        apply.setEnabled(false);
+        if (snapshot == null) { preview.setText(""); return; }
+        var selected = actions();
+        if (selected.isEmpty()) { preview.setText(""); return; }
+        try {
+            var sql = MySqlAccountService.preview(snapshot, selected);
+            preview.setText("Draft · click Review changes to validate before applying\nAccount: " + display(snapshot.account()) + "\nConnection: " + connection().label() + "\n\n" + String.join("\n", sql) + (flush.isSelected() ? "\nFLUSH PRIVILEGES;" : ""));
+        } catch (IllegalArgumentException problem) { preview.setText("Draft cannot be prepared: " + problem.getMessage()); }
+    }
     private ConnectionChoice connection() {
         var selected = (ConnectionChoice) connections.getSelectedItem();
         if (selected == null) throw new IllegalArgumentException("Select the connection to manage.");
@@ -537,7 +597,7 @@ public final class AccountAdminPanel extends JPanel {
                 catch (InterruptedException problem) { Thread.currentThread().interrupt(); }
                 catch (ExecutionException problem) {
                     var cause = problem.getCause();
-                    status.setText(cause instanceof IllegalArgumentException ? cause.getMessage() : "Could not complete the operation. Check privileges, the connection and current state before retrying.");
+                    status.setText(cause instanceof IllegalArgumentException ? cause.getMessage() : OperationErrors.message(cause, "Could not complete the operation. Check privileges, the connection and current state before retrying."));
                 }
                 catch (RuntimeException problem) { status.setText("The operation was interrupted. Reload the state before continuing."); }
                 apply.setEnabled(plan != null || identityPlan != null);
@@ -545,7 +605,7 @@ public final class AccountAdminPanel extends JPanel {
         };
         worker.execute();
     }
-    private void setBusy(boolean busy) { enableChildren(this, !busy); connections.setEnabled(!busy && pinnedConnectionId == null); status.setEnabled(true); apply.setEnabled(!busy && (plan != null || identityPlan != null)); tables.setEnabled(!busy && scope.getSelectedIndex() == 1); }
+    private void setBusy(boolean busy) { enableChildren(this, !busy); connections.setEnabled(!busy && pinnedConnectionId == null); status.setEnabled(true); apply.setEnabled(!busy && (plan != null || identityPlan != null)); globalPermissions.editable(!busy && snapshot != null && !snapshot.serverInfo().readOnly()); }
     private static void enableChildren(java.awt.Container parent, boolean enabled) { for (var child : parent.getComponents()) { if (!(child instanceof JLabel)) child.setEnabled(enabled); if (child instanceof java.awt.Container container) enableChildren(container, enabled); } }
     public void dispose() { disposed = true; if (worker != null) worker.cancel(true); worker = null; snapshot = null; plan = null; identityPlan = null; grants.setText(""); preview.setText(""); }
 }

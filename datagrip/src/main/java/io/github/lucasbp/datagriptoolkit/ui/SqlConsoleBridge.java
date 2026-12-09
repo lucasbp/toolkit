@@ -36,6 +36,8 @@ final class SqlConsoleBridge {
         return new DataGripSqlExecutor(project, source(id).source());
     }
 
+    SqlExecutor monitorExecutor(String id) { return new DataGripSqlExecutor(project, source(id).source(), 5); }
+
     Source source(String id) {
         return sources().stream().filter(item -> item.source().getUniqueId().equals(id)).findFirst()
             .orElseThrow(() -> new IllegalArgumentException("Select a valid MySQL connection from DataGrip."));

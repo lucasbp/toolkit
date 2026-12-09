@@ -18,7 +18,7 @@ import java.util.Objects;
 import javax.swing.SwingUtilities;
 
 public final class DataGripSqlExecutor implements SqlExecutor {
-    private static final int QUERY_TIMEOUT_SECONDS = 30;
+    private final int queryTimeoutSeconds;
     private static final int MAX_ROWS = 10_000;
     private static final long MAX_RESULT_CHARACTERS = 16L * 1024 * 1024;
     private final Project project;
@@ -28,8 +28,13 @@ public final class DataGripSqlExecutor implements SqlExecutor {
     private boolean closed;
 
     public DataGripSqlExecutor(Project project, LocalDataSource source) {
+        this(project, source, 30);
+    }
+
+    DataGripSqlExecutor(Project project, LocalDataSource source, int queryTimeoutSeconds) {
         this.project = Objects.requireNonNull(project);
         this.source = Objects.requireNonNull(source);
+        this.queryTimeoutSeconds = queryTimeoutSeconds;
     }
 
     @Override
@@ -159,24 +164,21 @@ public final class DataGripSqlExecutor implements SqlExecutor {
             var builder = DatabaseConnectionManager.getInstance()
                     .build(project, source)
                     .setAskPassword(true);
-            if (ProgressManager.getInstance().getProgressIndicator() != null) connection = builder.createBlocking();
-            else {
-                try {
-                    connection = ProgressManager.getInstance().runProcess(() -> {
+            var indicator = new com.intellij.openapi.progress.EmptyProgressIndicator();
+            try {
+                connection = TimedResource.open(() -> ProgressManager.getInstance().runProcess(() -> {
                         try { return builder.createBlocking(); }
                         catch (SQLException problem) { throw new java.util.concurrent.CompletionException(problem); }
-                    }, new com.intellij.openapi.progress.EmptyProgressIndicator());
-                } catch (java.util.concurrent.CompletionException problem) {
-                    if (problem.getCause() instanceof SQLException sql) throw sql;
-                    throw problem;
-                }
+                    }, indicator), indicator::cancel, com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService(), 5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.TimeoutException problem) {
+                throw new java.sql.SQLTimeoutException("Connection timed out after 5 seconds.", "08001");
             }
         }
         checkCanceled();
         RemoteStatement statement = connection.get().getRemoteConnection().createStatement();
         activeStatement = statement;
         try {
-            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+            statement.setQueryTimeout(queryTimeoutSeconds);
             return statement;
         } catch (Exception exception) {
             closeStatement(statement);
@@ -209,6 +211,7 @@ public final class DataGripSqlExecutor implements SqlExecutor {
     }
 
     private static SQLException sanitized(SQLException exception) {
+        if (exception instanceof java.sql.SQLTimeoutException) return new java.sql.SQLTimeoutException("The database operation timed out.", exception.getSQLState(), exception.getErrorCode());
         String state = exception.getSQLState();
         String safeState = state != null && state.matches("[A-Za-z0-9]{5}") ? state : "unavailable";
         return new SQLException("The database rejected the operation. Code " + exception.getErrorCode()

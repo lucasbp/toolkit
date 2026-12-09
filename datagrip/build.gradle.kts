@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.lucasbp"
-version = "0.4.1"
+version = "0.5.4"
 
 repositories {
     mavenCentral()
@@ -30,10 +30,25 @@ intellijPlatform {
         name = "Server Management"
         ideaVersion {
             sinceBuild = "262.11879"
-            untilBuild = "262.*"
+            untilBuild = provider { null }
         }
     }
-    pluginVerification { ides { current() } }
+    pluginVerification {
+        ides {
+            val localVerification = providers.gradleProperty("verificationIdePath")
+            val versions = providers.gradleProperty("verificationIdeVersions")
+            when {
+                localVerification.isPresent -> {
+                    current()
+                    local(localVerification.get())
+                }
+                versions.isPresent -> versions.get().split(",").forEach {
+                    create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.DataGrip, it.trim())
+                }
+                else -> current()
+            }
+        }
+    }
     buildSearchableOptions = false
 }
 
